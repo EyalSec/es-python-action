@@ -111,6 +111,7 @@ Each alert is one flow es-python saw while your tests ran:
   `os system` or `sqlite execute`, tagged with its CWE and linked to the guide
   for that class of finding.
 - **The location is the line in your repository** that reached the operation.
+  A finding that names no file there is still listed, at its machine.
 - **Show paths** draws the call path, from the outermost call to that line.
 - **Run it again and the same alerts are updated**, because each finding
   carries a stable fingerprint. An alert closes when a later run on the same

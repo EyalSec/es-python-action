@@ -191,3 +191,117 @@ def test_the_pinned_checksums_are_sha256(run):
         line = next(l for l in text.splitlines() if l.startswith(f"cli_sha256_{arch}="))
         value = line.split("=", 1)[1]
         assert len(value) == 64 and all(c in "0123456789abcdef" for c in value), line
+
+
+# ── lib/main.sh: the step as a whole, with the network and the installer replaced ──
+
+MAIN = SCRIPT.parent / "main.sh"
+
+DRIVER_STUB = """#!/bin/sh
+# Stand-in for lib/es-python-ci.sh: "install" succeeds, "run" runs the command
+# after "--" and then answers as the findings check would.
+[ "$1" = install ] && exit 0
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do shift; done
+shift
+"$@" || exit $?
+exit "${STUB_CHECK_STATUS:-0}"
+"""
+
+CURL_STUB = """#!/usr/bin/env bash
+# Stand-in for curl: the two requests main.sh makes itself.
+out=""
+for a in "$@"; do
+    case "$prev" in -o) out="$a" ;; esac
+    prev="$a"
+done
+case "$*" in
+    */healthz*) printf 'HTTP/2 200\\r\\nDate: Wed, 07 Oct 2026 12:00:00 GMT\\r\\n\\r\\n' ;;
+    */api/ci/findings/*)
+        printf 'machine=ci-myrepo\\nsince=2026-10-07T12:00:00Z\\ntotal=1\\nfindings=1\\nnew_findings=1\\ncritical=1\\nhigh=0\\nmedium=0\\nlow=0\\ninfo=0\\nurl=https://eyalsec.example/events\\nevent=7 critical new 1 2026-10-07T12:00:05Z os system\\n' > "$out"
+        printf 200 ;;
+esac
+"""
+
+
+def run_main(tmp_path, **extra):
+    action = tmp_path / "action"
+    (action / "lib").mkdir(parents=True)
+    for name in ("main.sh", "code-scanning.sh"):
+        (action / "lib" / name).write_text((SCRIPT.parent / name).read_text())
+    (action / "lib" / "es-python-ci.sh").write_text(DRIVER_STUB)
+    shims = tmp_path / "shims"
+    shims.mkdir()
+    curl = shims / "curl"
+    curl.write_text(CURL_STUB)
+    curl.chmod(0o755)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (tmp_path / "runner-temp").mkdir()
+    for name in ("output", "summary"):
+        (tmp_path / name).write_text("")
+    env = {
+        "PATH": f"{shims}:{os.environ['PATH']}",
+        "HOME": str(tmp_path),
+        "RUNNER_TEMP": str(tmp_path / "runner-temp"),
+        "GITHUB_ACTION_PATH": str(action),
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        "GITHUB_WORKSPACE": str(workspace),
+        "GITHUB_REPOSITORY": "acme/myrepo",
+        "REPO_NAME": "myrepo",
+        "EYALSEC_API_KEY": "test-key",
+        "INPUT_RUN": "true",
+        "INPUT_URL": "https://eyalsec.example",
+        "INPUT_DISTRO": "ubuntu_24_04",
+        "INPUT_ARCH": "x86_64",
+        "INPUT_PYTHON_VERSION": "3.13",
+        "INPUT_WAIT": "0",
+        "ES_PYTHON_ACTION_CLI": str(write_stub(tmp_path / "eyalsec-cli-stub")),
+        "STUB_ARGS": str(tmp_path / "args"),
+        "STUB_SARIF": json.dumps(SARIF),
+    }
+    env.update(extra)
+    proc = subprocess.run(["bash", str(action / "lib" / "main.sh")], env=env, cwd=str(workspace), text=True,
+                          capture_output=True, timeout=60)
+    outputs = dict(line.split("=", 1) for line in (tmp_path / "output").read_text().splitlines() if "=" in line)
+    args_file = tmp_path / "args"
+    return proc, outputs, args_file.read_text().splitlines() if args_file.exists() else None
+
+
+def test_main_without_code_scanning_writes_no_file(tmp_path):
+    proc, outputs, args = run_main(tmp_path)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert outputs["result"] == "pass" and outputs["total"] == "1"
+    assert "sarif-file" not in outputs and "sarif-upload" not in outputs
+    assert args is None
+
+
+def test_main_with_code_scanning_writes_the_file_and_asks_for_the_upload(tmp_path):
+    proc, outputs, args = run_main(tmp_path, INPUT_CODE_SCANNING="true")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert outputs["sarif-upload"] == "true"
+    assert outputs["sarif-file"] == str(tmp_path / "runner-temp" / "es-python.sarif")
+    assert option(args, "--machine") == "ci-myrepo"
+    assert option(args, "--from") == "2026-10-07T12:00:00Z"
+    assert option(args, "--source-root") == str(tmp_path / "workspace")
+
+
+def test_main_keeps_the_result_of_the_check_when_the_file_is_written(tmp_path):
+    # Findings at the threshold: the step still fails with the check's status, and the file is still written.
+    proc, outputs, _ = run_main(tmp_path, INPUT_CODE_SCANNING="true", STUB_CHECK_STATUS="3")
+    assert proc.returncode == 3
+    assert outputs["result"] == "fail"
+    assert outputs["sarif-upload"] == "true" and outputs["sarif-file"]
+
+
+def test_main_sarif_file_alone_writes_the_file_without_the_upload(tmp_path):
+    proc, outputs, _ = run_main(tmp_path, INPUT_SARIF_FILE="out/findings.sarif")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert outputs["sarif-file"] == str(tmp_path / "workspace" / "out" / "findings.sarif")
+    assert "sarif-upload" not in outputs
+
+
+def test_main_refuses_an_unknown_code_scanning_value(tmp_path):
+    proc, outputs, _ = run_main(tmp_path, INPUT_CODE_SCANNING="maybe")
+    assert proc.returncode == 4
+    assert outputs["result"] == "error"

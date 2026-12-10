@@ -17,10 +17,10 @@
 # not be written is a warning in the log.
 set -uo pipefail
 
-cli_version=0.2.0
+cli_version=0.2.1
 # SHA-256 of eyalsec-cli_${cli_version}_linux_<arch>.tar.gz, from the release's checksums.txt.
-cli_sha256_amd64=a5039050d2b8340d82c265e341100b9c66ef76fb812e8f59aaa34e30d8e762d8
-cli_sha256_arm64=faf979413061a2d3a52fd11680b404ed846549fcc31f1bee99930424bab3b6bf
+cli_sha256_amd64=92d1a165f2596c1ce29006ff8bddf18b9d88ac9886bf997c0187efcab2a34604
+cli_sha256_arm64=33fa7fc30e050931dff6571041787e2d2ae4d5dfbe6a602e373c13fea048f43c
 
 out="${GITHUB_OUTPUT:-/dev/null}"
 note() { printf 'es-python: %s\n' "$*"; }
