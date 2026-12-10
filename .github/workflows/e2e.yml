@@ -14,6 +14,9 @@ permissions:
 jobs:
   e2e:
     runs-on: ${{ inputs.runner }}
+    permissions:
+      contents: read
+      security-events: write # the Report step uploads to code scanning
     concurrency:
       group: es-python-e2e
       cancel-in-progress: false
@@ -34,6 +37,21 @@ jobs:
           fail-on: never
           working-directory: example
           run: es-python -m pytest -q -p no:cacheprovider
+          code-scanning: true
+
+      - name: Expect the SARIF file to carry the finding, located in this repository
+        env:
+          SARIF: ${{ steps.report.outputs.sarif-file }}
+        run: |
+          echo "sarif-file=$SARIF"
+          [ -s "$SARIF" ]
+          jq -e '.version == "2.1.0"
+                 and .runs[0].tool.driver.name == "es-python"
+                 and .runs[0].automationDetails.id == "es-python/ci-es-python-action-e2e/"
+                 and (.runs[0].results | length) >= 1
+                 and any(.runs[0].results[];
+                         .locations[0].physicalLocation.artifactLocation.uri | startswith("example/"))' "$SARIF"
+          jq -r '.runs[0].results[] | "\(.level) \(.ruleId) \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine // "")"' "$SARIF"
 
       - name: Expect the injected command to be reported
         env:

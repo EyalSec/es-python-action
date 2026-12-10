@@ -52,6 +52,10 @@ case "${INPUT_NEW_ONLY:-false}" in
     false|0|no|'') new_only=0 ;;
     *) fatal "new-only must be true or false" ;;
 esac
+case "${INPUT_CODE_SCANNING:-false}" in
+    true|1|yes|false|0|no|'') ;;
+    *) fatal "code-scanning must be true or false" ;;
+esac
 
 # ── The runner's target, as EyalSec names it ────────────────────────────────
 distro="${INPUT_DISTRO:-}"
@@ -179,6 +183,24 @@ kv() { sed -n "s/^$1=//p" "$body" | head -n 1; }
         printf 'The findings could not be read for the summary (HTTP %s). The step log has the check.\n' "${code:-none}"
     fi
 } >> "$summary"
+# The window as EyalSec read it, when the check answered; else as it was sent.
+sarif_since="$since"
+[ "$code" = 200 ] && [ -n "$(kv since)" ] && sarif_since="$(kv since)"
 rm -f "$body"
+
+# ── Code scanning ───────────────────────────────────────────────────────────
+case "${INPUT_CODE_SCANNING:-false}" in
+    true|1|yes) code_scanning=1 ;;
+    *) code_scanning=0 ;;
+esac
+if [ "$code_scanning" = 1 ] || [ -n "${INPUT_SARIF_FILE:-}" ]; then
+    echo "::group::Write the SARIF file for code scanning"
+    # action.yml uploads the file only when code-scanning asked for it.
+    [ "$code_scanning" = 1 ] && printf 'sarif-upload=true\n' >> "$out"
+    SARIF_SINCE="$sarif_since" SARIF_FILE="${INPUT_SARIF_FILE:-}" \
+        SARIF_CATEGORY="${INPUT_SARIF_CATEGORY:-}" SARIF_SOURCE_ROOT="${GITHUB_WORKSPACE:-}" \
+        bash "$GITHUB_ACTION_PATH/lib/code-scanning.sh"
+    echo "::endgroup::"
+fi
 
 exit "$rc"

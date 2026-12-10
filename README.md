@@ -1,6 +1,8 @@
 # es-python for GitHub Actions
 
-**Run your test suite under es-python in GitHub Actions. Every injection flow your tests reach is summarised on the run's page, and the job fails at the severity you choose.**
+es-python is runtime application self-protection (RASP) and interactive application security testing (IAST) for Python, made by EyalSec. It runs your Django, Flask or FastAPI application, worker, script or test suite unchanged and reports or blocks SQL injection, command injection, insecure deserialization, path traversal and SSRF at the operation.
+
+**This action runs your test suite under es-python in GitHub Actions. Every injection flow your tests reach is summarised on the run's page, the job fails at the severity you choose, and the findings can go to [GitHub code scanning](#show-the-findings-in-github-code-scanning), under your repository's Security tab.**
 
 [![Website](https://img.shields.io/badge/website-eyalsec.com-e8b04b)](https://eyalsec.com)
 [![Docs](https://img.shields.io/badge/docs-run%20in%20CI-2a2c27)](https://eyalsec.com/docs/ci)
@@ -77,6 +79,56 @@ summary, because CI pages are often public. Follow the link at the bottom of
 the summary to the dashboard for the whole flow: where the data came in, the
 call path, and the line that used it.
 
+## Show the findings in GitHub code scanning
+
+Set `code-scanning: true` and the findings of the run also appear under your
+repository's **Security** tab and on the pull request, next to the alerts
+your other scanners file there:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write   # lets the job upload to code scanning
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt pytest
+      - uses: EyalSec/es-python-action@v1
+        with:
+          api-key: ${{ secrets.EYALSEC_API_KEY }}
+          run: es-python -m pytest
+          code-scanning: true
+```
+
+Each alert is one flow es-python saw while your tests ran:
+
+- **The tool is `es-python`**, and each rule is an operation, such as
+  `os system` or `sqlite execute`, tagged with its CWE and linked to the guide
+  for that class of finding.
+- **The location is the line in your repository** that reached the operation.
+  A finding that names no file there is still listed, at its machine.
+- **Show paths** draws the call path, from the outermost call to that line.
+- **Run it again and the same alerts are updated**, because each finding
+  carries a stable fingerprint. An alert closes when a later run on the same
+  branch no longer reaches the flow.
+
+The file is a SARIF 2.1.0 log written by
+[eyalsec-cli](https://github.com/EyalSec/eyalsec-cli) (`events export --format
+sarif`) and uploaded with `github/codeql-action/upload-sarif`. The findings are
+uploaded whether or not they fail the step. GitHub offers code scanning on
+public repositories, and on private ones with GitHub Code Security.
+
+To keep the file, or to send it somewhere else such as
+[DefectDojo](https://github.com/EyalSec/eyalsec-cli#import-es-python-findings-into-defectdojo),
+set `sarif-file` and read the `sarif-file` output. Each machine uploads under
+its own category (`es-python/<machine>`), so matrix legs do not replace each
+other's alerts.
+
 ## Inputs
 
 | Input | Default | Meaning |
@@ -92,6 +144,9 @@ call path, and the line that used it.
 | `sources` | `socket,file` | The [taint sources](https://eyalsec.com/docs/taint-sources) to switch on for the command, comma-separated, or `dashboard` to use only the machine's Configure settings. |
 | `wait` | `10` | Seconds to wait for the run's events to arrive before checking. |
 | `working-directory` | `.` | Where the command runs. |
+| `code-scanning` | `false` | `true` uploads the run's findings to [GitHub code scanning](#show-the-findings-in-github-code-scanning). The job needs `security-events: write`. |
+| `sarif-file` | `es-python.sarif` in the runner's temporary folder | Where to write the findings as SARIF 2.1.0. Setting it writes the file even when `code-scanning` is `false`. |
+| `sarif-category` | `es-python/<machine>` | The code scanning category of the upload. |
 
 A source set here is a default for the run: an explicit **On** or **Off** for
 the same source on your dashboard still wins.
@@ -105,6 +160,7 @@ the same source on your dashboard still wins.
 | `findings` | Those at or above `fail-on`. |
 | `new-findings` | Of `findings`, the ones no earlier run had reached. |
 | `events-url` | The dashboard's events list for this machine. |
+| `sarif-file` | The SARIF file with the run's findings, when `code-scanning` is `true` or `sarif-file` is set. |
 
 The step fails when your command fails (its own exit status is kept), when
 findings reach `fail-on`, or when the action cannot install or check. To keep
@@ -119,8 +175,8 @@ and read `result`.
   Use `concurrency` as above, or give each job its own `machine`.
 - **Matrix builds need one machine per leg**, for example
   `machine: ci-myrepo-py${{ matrix.python }}`. A machine's Python version is
-  fixed when it is created, and each name counts once against your machine
-  limit however often it runs.
+  fixed when it is created, and each name is one machine on your account
+  however often it runs.
 - **Pull requests from forks get no secrets**, so the step stops with
   "api-key is empty". To run those tests without es-python, add
   `if: github.event.pull_request.head.repo.fork != true` to this step and a
@@ -132,8 +188,8 @@ and read `result`.
 - **The API key acts as you.** Keep it in the secret store, and regenerate it
   if a log or a fork ever exposed it. The action passes it to `curl` through a
   private file, never on a command line, and masks it in the log.
-- **Events are kept like any other**: they count toward your event quota and
-  appear on the Events page under the CI machine's name.
+- **Events are kept like any other**: they appear on the Events page under
+  the CI machine's name.
 
 The same flow without this action, and for GitLab CI, is in
 [Run es-python in CI](https://eyalsec.com/docs/ci).
@@ -142,9 +198,9 @@ its own.
 
 ## Getting access
 
-**[Book a live demo](https://eyalsec.com/contact)** and we run it on your own
-code with you. There is no self-serve plan and no trial; pricing is metered by
-machines and events ([eyalsec.com/pricing](https://eyalsec.com/pricing)).
+Sign up at **[eyalsec.com](https://eyalsec.com)**: the first month is free.
+Pricing is at [eyalsec.com/pricing](https://eyalsec.com/pricing). To see it on
+your own code with us, [book a live demo](https://eyalsec.com/contact).
 
 ## Support and security
 
