@@ -212,6 +212,10 @@ your own code with us, [book a live demo](https://eyalsec.com/contact).
 
 More about es-python: **[EyalSec/es-python](https://github.com/EyalSec/es-python)**.
 
+## Find EyalSec
+
+[Website](https://eyalsec.com) · [Python security guides](https://eyalsec.com/docs/python-security-guides) · [Live attack demo](https://vp.eyalsec.com) · [YouTube](https://www.youtube.com/@EyalSec) · [LinkedIn](https://www.linkedin.com/company/eyalsec/) · [X](https://x.com/eyalsec) · [Bluesky](https://bsky.app/profile/eyalsec.com) · [DEV](https://dev.to/eyalsec) · [Medium](https://medium.com/@eyalsec_team) · [HackerOne](https://hackerone.com/eyalsec) · [PyPI](https://pypi.org/project/es-python/)
+
 ## License
 
 [MIT](LICENSE) for the contents of this repository. es-python itself is
