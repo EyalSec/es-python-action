@@ -1,29 +1,22 @@
 # es-python for GitHub Actions
 
-es-python is runtime application self-protection (RASP) and interactive application security testing (IAST) for Python, made by EyalSec. It runs your Django, Flask or FastAPI application, worker, script or test suite unchanged and reports or blocks SQL injection, command injection, insecure deserialization, path traversal and SSRF at the operation.
+**Fail the check when a test drives outside input into a SQL query or a shell command.**
 
-**This action runs your test suite under es-python in GitHub Actions. Every injection flow your tests reach is summarised on the run's page, the job fails at the severity you choose, and the findings can go to [GitHub code scanning](#show-the-findings-in-github-code-scanning), under your repository's Security tab.**
+Your tests already run your code through its real paths. Add this one step
+and the job fails when data that came in from outside (a request, a socket,
+a file) reaches a SQL query, a shell command, a deserializer, a file path or
+a dynamic import while they run. Each finding is a flow that really happened,
+with the line in your repository that used the data. It is one step next to
+the test runner, linters and scanners you use today.
 
 [![Website](https://img.shields.io/badge/website-eyalsec.com-e8b04b)](https://eyalsec.com)
 [![Docs](https://img.shields.io/badge/docs-run%20in%20CI-2a2c27)](https://eyalsec.com/docs/ci)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/EyalSec/es-python-action/badge)](https://scorecard.dev/viewer/?uri=github.com/EyalSec/es-python-action)
 
-Your tests already drive your code through its real paths. With this action
-they also tell you when untrusted data on one of those paths reached a SQL
-query, a shell command, a deserializer, a file path or a dynamic import.
-Keep the test runner, the linters and the scanners you use today; this adds
-one step next to them.
-
-**For:** teams with an EyalSec account that includes es-python, on Linux
-runners (x86_64 or aarch64), Python 3.9 to 3.14.
-
 ## Quick start
 
-1. On your EyalSec dashboard, open **Settings > API access** and create a
-   full-access key ([API keys](https://eyalsec.com/docs/api-keys)).
-2. In your repository, add it as an Actions secret named `EYALSEC_API_KEY`
-   (**Settings > Secrets and variables > Actions**).
-3. Add the step after your dependencies are installed:
+Copy this into `.github/workflows/tests.yml`, or add its last step to the
+test job you already have, after your dependencies are installed:
 
 ```yaml
 name: tests
@@ -49,29 +42,44 @@ jobs:
           run: es-python -m pytest
 ```
 
+Then give the workflow its key:
+
+1. Get an EyalSec account. `pip install es-python && es-python web` on your
+   own computer opens a dashboard that is yours, with no sign-up form, or
+   register at [eyalsec.com](https://eyalsec.com/register). The first month
+   is free, with no card.
+2. On the dashboard, open **Settings**, finish your account, and create a
+   full-access key under **API access**
+   ([API keys](https://eyalsec.com/docs/api-keys)).
+3. In your repository, add it as an Actions secret named `EYALSEC_API_KEY`
+   (**Settings > Secrets and variables > Actions**).
+
 Wherever you would type `python`, the command types `es-python`. It uses the
 packages installed for the runner's own Python of the same version, which is
 why the step comes after `pip install`.
 
+es-python is runtime application self-protection (RASP) and interactive
+application security testing (IAST) for Python, made by EyalSec. This action
+is its IAST side: Linux runners (x86_64 or aarch64), Python 3.9 to 3.14.
+
 ## What you see
 
 After the command, the step log prints the check, and the run's summary page
-gets a table like this one, from this repository's own
-[end-to-end test](.github/workflows/e2e.yml), whose deliberately vulnerable
-[example](example/) joins text received over a network connection into a
-shell command:
+gets a table like this one, from a run of this repository's deliberately
+vulnerable [example](example/), which joins text received over a network
+connection into a shell command:
 
 > ### es-python: Failed: findings at or above **high**
 >
 > | Reported by this run | Critical | High | Medium | Low | Info |
 > |---:|---:|---:|---:|---:|---:|
-> | 7 | 3 | 0 | 0 | 0 | 4 |
+> | 3 | 0 | 3 | 0 | 0 | 0 |
 >
 > | Severity | | Operation | Event | Occurrences, all runs |
 > |---|---|---|---:|---:|
-> | critical | new | `subprocess shell` | 22518624 | 1 |
-> | critical | new | `shell injection` | 22518612 | 1 |
-> | critical | new | `os spawn` | 22518599 | 1 |
+> | high | new | `shell injection` | 688813 | 1 |
+> | high | new | `os spawn` | 688812 | 1 |
+> | high | new | `subprocess shell` | 688810 | 1 |
 
 **new** means no earlier run had reached that finding; **seen** means one
 had. The value that reached the operation is never printed in the log or the
